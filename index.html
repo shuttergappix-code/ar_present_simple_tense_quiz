@@ -1,0 +1,1672 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, user-scalable=no" />
+  <title>AR English Grammar Quiz - Present Simple Tense</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: 'Sarabun', system-ui, sans-serif;
+      background: #07111f;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    #inputVideo { display: none; }
+    #gameCanvas {
+      width: 100vw;
+      height: 100dvh;
+      display: block;
+      background: radial-gradient(circle at 30% 20%, #38bdf8, #0f172a 55%, #111827);
+    }
+    #startOverlay {
+      position: fixed;
+      inset: 0;
+      z-index: 10;
+      display: grid;
+      place-items: center;
+      padding: 22px;
+      background:
+        radial-gradient(circle at 15% 15%, rgba(250, 204, 21, .32), transparent 36%),
+        radial-gradient(circle at 85% 15%, rgba(45, 212, 191, .28), transparent 38%),
+        linear-gradient(135deg, #0f172a, #1e293b 50%, #0f766e);
+      color: white;
+    }
+    .start-card {
+      width: min(820px, 94vw);
+      border-radius: 32px;
+      padding: 28px;
+      background: rgba(255,255,255,.14);
+      border: 1px solid rgba(255,255,255,.25);
+      box-shadow: 0 28px 90px rgba(0,0,0,.36);
+      backdrop-filter: blur(18px);
+      text-align: center;
+    }
+    .start-card h1 {
+      margin: 0 0 8px;
+      font-size: clamp(29px, 5vw, 55px);
+      line-height: 1.1;
+      font-weight: 800;
+    }
+    .start-card p {
+      margin: 10px auto 0;
+      max-width: 700px;
+      font-size: clamp(17px, 2.5vw, 23px);
+      line-height: 1.55;
+      opacity: .95;
+    }
+    .buttons {
+      display: flex;
+      gap: 14px;
+      justify-content: center;
+      flex-wrap: wrap;
+      margin-top: 24px;
+    }
+    button {
+      font-family: 'Sarabun', system-ui, sans-serif;
+      border: 0;
+      border-radius: 999px;
+      padding: 15px 24px;
+      font-size: 21px;
+      font-weight: 800;
+      cursor: pointer;
+      color: #0f172a;
+      background: #facc15;
+      box-shadow: 0 12px 24px rgba(0,0,0,.25);
+    }
+    button.secondary { background: #cffafe; }
+    #errorBox {
+      margin-top: 16px;
+      min-height: 24px;
+      color: #fecaca;
+      font-weight: 700;
+      font-size: 18px;
+    }
+    .small {
+      display: block;
+      margin-top: 14px;
+      font-size: 15px;
+      opacity: .85;
+    }
+  </style>
+</head>
+
+<body>
+  <video id="inputVideo" playsinline></video>
+  <canvas id="gameCanvas"></canvas>
+
+  <div id="startOverlay">
+    <div class="start-card">
+      <h1>📘 AR English Grammar Quiz</h1>
+      <p>
+        เรื่อง <b>Present Simple Tense</b><br>
+        ฝึกประโยคบอกเล่า s/es, do/does, ปฏิเสธ, คำถาม และคำบอกความถี่
+      </p>
+      <p>
+        ใช้นิ้วชี้ชี้คำตอบที่ถูกต้องค้างไว้ <b>2 วินาที</b> เพื่อเลือกคำตอบ
+        มีทั้งหมด 30 ข้อ แบ่งเป็น 6 ชุด ชุดละ 5 ข้อ พร้อมเสียงและดนตรีพื้นหลัง
+      </p>
+      <div class="buttons">
+        <button id="startBtn">เปิดกล้องและเริ่มเกม</button>
+        <button id="demoBtn" class="secondary">เล่นด้วยเมาส์/ทัช</button>
+      </div>
+      <span class="small">ควรใช้งานผ่าน HTTPS หรือ GitHub Pages เพื่อเปิดกล้องได้</span>
+      <div id="errorBox"></div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+
+  <script>
+  (() => {
+    'use strict';
+
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const video = document.getElementById('inputVideo');
+    const startOverlay = document.getElementById('startOverlay');
+    const startBtn = document.getElementById('startBtn');
+    const demoBtn = document.getElementById('demoBtn');
+    const errorBox = document.getElementById('errorBox');
+
+    const TOTAL_QUESTIONS = 30;
+    const QUESTIONS_PER_SET = 5;
+    const TOTAL_SETS = 6;
+    const HOLD_TO_ANSWER_MS = 2000;
+    const HOLD_TO_CONTINUE_MS = 1300;
+
+    let W = 0;
+    let H = 0;
+    let DPR = 1;
+    let hands = null;
+    let camera = null;
+    let cameraStarted = false;
+    let useDemoOnly = false;
+    let lastHands = [];
+    let lastHandsTime = 0;
+    let latestMetrics = [];
+    let pointer = null;
+    let pointerVisible = false;
+    let pointerIsPointing = false;
+    let mouseDown = false;
+
+    let audioCtx = null;
+    let soundEnabled = true;
+    let musicEnabled = true;
+    let musicStarted = false;
+    let musicInterval = null;
+    let musicStep = 0;
+    let musicVolume = 0.032;
+    let lastTickSecond = -1;
+
+    const questions = [
+      // Set 1: Basic affirmative sentences
+      {
+        setName: "ชุดที่ 1: ประโยคบอกเล่าง่าย ๆ",
+        tip: "I / You / We / They ใช้กริยาช่องธรรมดา",
+        q: "I _____ to school every day.",
+        choices: ["go", "goes", "going", "went"],
+        correct: "go",
+        explain: "I ใช้กริยาช่องธรรมดา: I go to school every day."
+      },
+      {
+        setName: "ชุดที่ 1: ประโยคบอกเล่าง่าย ๆ",
+        tip: "They ใช้กริยาช่องธรรมดา",
+        q: "They _____ football after school.",
+        choices: ["play", "plays", "playing", "played"],
+        correct: "play",
+        explain: "They ใช้ play ไม่เติม s"
+      },
+      {
+        setName: "ชุดที่ 1: ประโยคบอกเล่าง่าย ๆ",
+        tip: "We ใช้กริยาช่องธรรมดา",
+        q: "We _____ English on Monday.",
+        choices: ["study", "studies", "studying", "studied"],
+        correct: "study",
+        explain: "We ใช้ study ไม่เติม s"
+      },
+      {
+        setName: "ชุดที่ 1: ประโยคบอกเล่าง่าย ๆ",
+        tip: "You ใช้กริยาช่องธรรมดา",
+        q: "You _____ breakfast at seven o'clock.",
+        choices: ["eat", "eats", "eating", "ate"],
+        correct: "eat",
+        explain: "You ใช้ eat ไม่เติม s"
+      },
+      {
+        setName: "ชุดที่ 1: ประโยคบอกเล่าง่าย ๆ",
+        tip: "My friends = they",
+        q: "My friends _____ bikes in the park.",
+        choices: ["ride", "rides", "riding", "rode"],
+        correct: "ride",
+        explain: "My friends เป็นพหูพจน์ ใช้ ride"
+      },
+
+      // Set 2: s / es
+      {
+        setName: "ชุดที่ 2: เติม s / es",
+        tip: "He / She / It เติม s หรือ es",
+        q: "She _____ to school by bus.",
+        choices: ["go", "goes", "going", "gone"],
+        correct: "goes",
+        explain: "She เป็นเอกพจน์บุรุษที่ 3 go เปลี่ยนเป็น goes"
+      },
+      {
+        setName: "ชุดที่ 2: เติม s / es",
+        tip: "คำกริยาที่ลงท้าย ch เติม es",
+        q: "My father _____ TV at night.",
+        choices: ["watch", "watches", "watchs", "watching"],
+        correct: "watches",
+        explain: "watch ลงท้าย ch จึงเติม es เป็น watches"
+      },
+      {
+        setName: "ชุดที่ 2: เติม s / es",
+        tip: "He / She / It เติม s",
+        q: "He _____ milk every morning.",
+        choices: ["drink", "drinks", "drinking", "drank"],
+        correct: "drinks",
+        explain: "He ใช้ drinks"
+      },
+      {
+        setName: "ชุดที่ 2: เติม s / es",
+        tip: "It ใช้กริยาเติม s",
+        q: "The dog _____ in the garden.",
+        choices: ["run", "runs", "running", "ran"],
+        correct: "runs",
+        explain: "The dog = it จึงใช้ runs"
+      },
+      {
+        setName: "ชุดที่ 2: เติม s / es",
+        tip: "study เปลี่ยน y เป็น ies",
+        q: "Tom _____ English every day.",
+        choices: ["study", "studies", "studys", "studying"],
+        correct: "studies",
+        explain: "study เปลี่ยน y เป็น ies เมื่อประธานเป็น he/she/it"
+      },
+
+      // Set 3: do / does
+      {
+        setName: "ชุดที่ 3: ใช้ do / does",
+        tip: "Do ใช้กับ I / You / We / They",
+        q: "_____ you like apples?",
+        choices: ["Do", "Does", "Is", "Are"],
+        correct: "Do",
+        explain: "You ใช้ Do"
+      },
+      {
+        setName: "ชุดที่ 3: ใช้ do / does",
+        tip: "Does ใช้กับ He / She / It",
+        q: "_____ she read books every night?",
+        choices: ["Do", "Does", "Is", "Are"],
+        correct: "Does",
+        explain: "She ใช้ Does"
+      },
+      {
+        setName: "ชุดที่ 3: ใช้ do / does",
+        tip: "They ใช้ Do",
+        q: "_____ they play games on Sunday?",
+        choices: ["Do", "Does", "Is", "Are"],
+        correct: "Do",
+        explain: "They ใช้ Do"
+      },
+      {
+        setName: "ชุดที่ 3: ใช้ do / does",
+        tip: "He ใช้ Does",
+        q: "_____ he go to bed early?",
+        choices: ["Do", "Does", "Has", "Have"],
+        correct: "Does",
+        explain: "He ใช้ Does"
+      },
+      {
+        setName: "ชุดที่ 3: ใช้ do / does",
+        tip: "Your sister = she",
+        q: "_____ your sister help your mother?",
+        choices: ["Do", "Does", "Is", "Are"],
+        correct: "Does",
+        explain: "Your sister เป็นเอกพจน์ ใช้ Does"
+      },
+
+      // Set 4: Negative don't / doesn't
+      {
+        setName: "ชุดที่ 4: ประโยคปฏิเสธ",
+        tip: "I / You / We / They ใช้ don't",
+        q: "I _____ like carrots.",
+        choices: ["don't", "doesn't", "isn't", "aren't"],
+        correct: "don't",
+        explain: "I ใช้ don't"
+      },
+      {
+        setName: "ชุดที่ 4: ประโยคปฏิเสธ",
+        tip: "He / She / It ใช้ doesn't",
+        q: "He _____ play tennis.",
+        choices: ["don't", "doesn't", "isn't", "aren't"],
+        correct: "doesn't",
+        explain: "He ใช้ doesn't และกริยาหลัง doesn't ไม่เติม s"
+      },
+      {
+        setName: "ชุดที่ 4: ประโยคปฏิเสธ",
+        tip: "They ใช้ don't",
+        q: "They _____ eat lunch at home.",
+        choices: ["don't", "doesn't", "isn't", "aren't"],
+        correct: "don't",
+        explain: "They ใช้ don't"
+      },
+      {
+        setName: "ชุดที่ 4: ประโยคปฏิเสธ",
+        tip: "She ใช้ doesn't",
+        q: "She _____ drink coffee.",
+        choices: ["don't", "doesn't", "isn't", "aren't"],
+        correct: "doesn't",
+        explain: "She ใช้ doesn't"
+      },
+      {
+        setName: "ชุดที่ 4: ประโยคปฏิเสธ",
+        tip: "We ใช้ don't",
+        q: "We _____ watch TV in the morning.",
+        choices: ["don't", "doesn't", "isn't", "aren't"],
+        correct: "don't",
+        explain: "We ใช้ don't"
+      },
+
+      // Set 5: Questions
+      {
+        setName: "ชุดที่ 5: ประโยคคำถาม",
+        tip: "Does + he/she/it + V1",
+        q: "Does Jack _____ a bike?",
+        choices: ["ride", "rides", "riding", "rode"],
+        correct: "ride",
+        explain: "หลัง Does ใช้กริยาช่องธรรมดา ride"
+      },
+      {
+        setName: "ชุดที่ 5: ประโยคคำถาม",
+        tip: "Do + you + V1",
+        q: "Do you _____ English?",
+        choices: ["like", "likes", "liking", "liked"],
+        correct: "like",
+        explain: "หลัง Do ใช้กริยาช่องธรรมดา like"
+      },
+      {
+        setName: "ชุดที่ 5: ประโยคคำถาม",
+        tip: "Does + she + V1",
+        q: "Does Anna _____ breakfast?",
+        choices: ["eat", "eats", "eating", "ate"],
+        correct: "eat",
+        explain: "หลัง Does ใช้ eat ไม่ใช่ eats"
+      },
+      {
+        setName: "ชุดที่ 5: ประโยคคำถาม",
+        tip: "Do + they + V1",
+        q: "Do the boys _____ football?",
+        choices: ["play", "plays", "playing", "played"],
+        correct: "play",
+        explain: "The boys เป็นพหูพจน์ ใช้ Do และ play"
+      },
+      {
+        setName: "ชุดที่ 5: ประโยคคำถาม",
+        tip: "Does + it + V1",
+        q: "Does your cat _____ fish?",
+        choices: ["eat", "eats", "eating", "ate"],
+        correct: "eat",
+        explain: "หลัง Does ใช้ eat"
+      },
+
+      // Set 6: Frequency and routines
+      {
+        setName: "ชุดที่ 6: คำบอกความถี่และกิจวัตร",
+        tip: "always มักใช้กับกิจวัตรที่ทำประจำ",
+        q: "Tom always _____ up at six o'clock.",
+        choices: ["gets", "get", "getting", "got"],
+        correct: "gets",
+        explain: "Tom = he จึงใช้ gets"
+      },
+      {
+        setName: "ชุดที่ 6: คำบอกความถี่และกิจวัตร",
+        tip: "usually + present simple",
+        q: "We usually _____ lunch at school.",
+        choices: ["have", "has", "having", "had"],
+        correct: "have",
+        explain: "We ใช้ have"
+      },
+      {
+        setName: "ชุดที่ 6: คำบอกความถี่และกิจวัตร",
+        tip: "never + present simple",
+        q: "She never _____ late.",
+        choices: ["comes", "come", "coming", "came"],
+        correct: "comes",
+        explain: "She ใช้ comes แม้มี never"
+      },
+      {
+        setName: "ชุดที่ 6: คำบอกความถี่และกิจวัตร",
+        tip: "often + present simple",
+        q: "My brother often _____ computer games.",
+        choices: ["plays", "play", "playing", "played"],
+        correct: "plays",
+        explain: "My brother = he จึงใช้ plays"
+      },
+      {
+        setName: "ชุดที่ 6: คำบอกความถี่และกิจวัตร",
+        tip: "sometimes + present simple",
+        q: "They sometimes _____ to the library.",
+        choices: ["go", "goes", "going", "went"],
+        correct: "go",
+        explain: "They ใช้ go"
+      }
+    ];
+
+    const game = {
+      index: 0,
+      score: 0,
+      setScore: 0,
+      selectedIndex: -1,
+      selectedStarted: 0,
+      selectedProgress: 0,
+      feedback: null,
+      feedbackUntil: 0,
+      showSetBreak: false,
+      ended: false,
+      continueStarted: 0,
+      continueProgress: 0,
+      confetti: [],
+      questionOrder: [],
+      currentChoices: []
+    };
+
+    function resize() {
+      DPR = Math.min(2, window.devicePixelRatio || 1);
+      W = Math.round(window.visualViewport ? window.visualViewport.width : window.innerWidth);
+      H = Math.round(window.visualViewport ? window.visualViewport.height : window.innerHeight);
+      canvas.width = Math.round(W * DPR);
+      canvas.height = Math.round(H * DPR);
+      canvas.style.width = W + 'px';
+      canvas.style.height = H + 'px';
+      ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    }
+
+    window.addEventListener('resize', resize);
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', resize);
+      window.visualViewport.addEventListener('scroll', resize);
+    }
+    resize();
+
+    function clamp(n, min, max) {
+      return Math.max(min, Math.min(max, n));
+    }
+
+    function dist(a, b) {
+      return Math.hypot(a.x - b.x, a.y - b.y);
+    }
+
+    function lerp(a, b, t) {
+      return a + (b - a) * t;
+    }
+
+    function smoothPoint(prev, next, amount) {
+      if (!prev) return next;
+      return { x: lerp(prev.x, next.x, amount), y: lerp(prev.y, next.y, amount) };
+    }
+
+    function shuffle(arr) {
+      const out = arr.slice();
+      for (let i = out.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [out[i], out[j]] = [out[j], out[i]];
+      }
+      return out;
+    }
+
+    function initAudio() {
+      if (!soundEnabled) return;
+      try {
+        if (!audioCtx) {
+          const AudioContext = window.AudioContext || window.webkitAudioContext;
+          audioCtx = new AudioContext();
+        }
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+      } catch (e) {
+        soundEnabled = false;
+      }
+    }
+
+    function tone(freq, duration = 0.12, type = 'sine', volume = 0.08, delay = 0) {
+      if (!soundEnabled || !audioCtx) return;
+      const t = audioCtx.currentTime + delay;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, t);
+
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.exponentialRampToValueAtTime(volume, t + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + duration);
+
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(t);
+      osc.stop(t + duration + 0.03);
+    }
+
+    function noise(duration = 0.16, volume = 0.08, delay = 0) {
+      if (!soundEnabled || !audioCtx) return;
+      const t = audioCtx.currentTime + delay;
+      const bufferSize = Math.floor(audioCtx.sampleRate * duration);
+      const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+      const data = buffer.getChannelData(0);
+
+      for (let i = 0; i < bufferSize; i++) {
+        data[i] = (Math.random() * 2 - 1) * (1 - i / bufferSize);
+      }
+
+      const source = audioCtx.createBufferSource();
+      const gain = audioCtx.createGain();
+      const filter = audioCtx.createBiquadFilter();
+
+      filter.type = 'highpass';
+      filter.frequency.setValueAtTime(900, t);
+
+      gain.gain.setValueAtTime(volume, t);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + duration);
+
+      source.buffer = buffer;
+      source.connect(filter);
+      filter.connect(gain);
+      gain.connect(audioCtx.destination);
+      source.start(t);
+      source.stop(t + duration);
+    }
+
+    function playSound(name) {
+      if (!soundEnabled) return;
+      initAudio();
+      if (!audioCtx) return;
+
+      if (name === 'start') {
+        tone(392, 0.11, 'triangle', 0.07, 0.00);
+        tone(523, 0.11, 'triangle', 0.07, 0.10);
+        tone(659, 0.16, 'triangle', 0.08, 0.20);
+        tone(784, 0.20, 'sine', 0.075, 0.34);
+      }
+
+      if (name === 'hover') tone(880, 0.045, 'sine', 0.035, 0.00);
+      if (name === 'tick') tone(1046, 0.045, 'square', 0.035, 0.00);
+
+      if (name === 'correct') {
+        tone(523, 0.10, 'triangle', 0.08, 0.00);
+        tone(659, 0.10, 'triangle', 0.08, 0.10);
+        tone(784, 0.12, 'triangle', 0.085, 0.20);
+        tone(1046, 0.24, 'sine', 0.09, 0.34);
+        noise(0.12, 0.045, 0.10);
+      }
+
+      if (name === 'wrong') {
+        tone(220, 0.12, 'sawtooth', 0.055, 0.00);
+        tone(196, 0.16, 'sawtooth', 0.045, 0.12);
+      }
+
+      if (name === 'set') {
+        tone(392, 0.10, 'triangle', 0.07, 0.00);
+        tone(494, 0.10, 'triangle', 0.07, 0.10);
+        tone(587, 0.10, 'triangle', 0.07, 0.20);
+        tone(784, 0.22, 'triangle', 0.08, 0.34);
+      }
+
+      if (name === 'finish') {
+        tone(392, 0.10, 'triangle', 0.08, 0.00);
+        tone(523, 0.10, 'triangle', 0.08, 0.10);
+        tone(659, 0.10, 'triangle', 0.08, 0.20);
+        tone(784, 0.12, 'triangle', 0.08, 0.32);
+        tone(1046, 0.30, 'sine', 0.09, 0.48);
+        noise(0.35, 0.06, 0.18);
+      }
+
+      if (name === 'continue') {
+        tone(660, 0.08, 'triangle', 0.06, 0.00);
+        tone(880, 0.11, 'triangle', 0.06, 0.09);
+      }
+    }
+
+    function musicTone(freq, duration = 0.11, type = 'square', volume = musicVolume, delay = 0) {
+      if (!soundEnabled || !musicEnabled || !audioCtx) return;
+      const t = audioCtx.currentTime + delay;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      const filter = audioCtx.createBiquadFilter();
+
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, t);
+
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(type === 'sawtooth' ? 700 : 1600, t);
+
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.exponentialRampToValueAtTime(volume, t + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + duration);
+
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(t);
+      osc.stop(t + duration + 0.03);
+    }
+
+    function musicNoise(duration = 0.045, volume = 0.018, delay = 0, highpass = 2600) {
+      if (!soundEnabled || !musicEnabled || !audioCtx) return;
+      const t = audioCtx.currentTime + delay;
+      const bufferSize = Math.floor(audioCtx.sampleRate * duration);
+      const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+      const data = buffer.getChannelData(0);
+
+      for (let i = 0; i < bufferSize; i++) {
+        data[i] = (Math.random() * 2 - 1) * (1 - i / bufferSize);
+      }
+
+      const source = audioCtx.createBufferSource();
+      const gain = audioCtx.createGain();
+      const filter = audioCtx.createBiquadFilter();
+
+      filter.type = 'highpass';
+      filter.frequency.setValueAtTime(highpass, t);
+
+      gain.gain.setValueAtTime(volume, t);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + duration);
+
+      source.buffer = buffer;
+      source.connect(filter);
+      filter.connect(gain);
+      gain.connect(audioCtx.destination);
+      source.start(t);
+      source.stop(t + duration);
+    }
+
+    function startMusic() {
+      if (!soundEnabled || !musicEnabled) return;
+      initAudio();
+      if (!audioCtx || musicStarted) return;
+
+      musicStarted = true;
+      musicStep = 0;
+
+      const melody = [523, 659, 784, 659, 587, 740, 880, 740, 659, 784, 988, 784, 587, 659, 784, 1046];
+      const bass = [130, 130, 196, 196, 146, 146, 220, 220];
+
+      musicInterval = setInterval(() => {
+        if (!musicEnabled || !soundEnabled || !audioCtx) return;
+
+        const step = musicStep % 16;
+        musicNoise(0.035, 0.010, 0, 4200);
+
+        if (step % 4 === 0) {
+          musicTone(bass[(musicStep >> 2) % bass.length], 0.13, 'sawtooth', musicVolume * 1.15);
+          musicNoise(0.055, 0.018, 0, 140);
+        }
+
+        if (step === 4 || step === 12) musicNoise(0.075, 0.024, 0, 900);
+
+        if (step % 2 === 0 || step === 15) {
+          musicTone(melody[musicStep % melody.length], 0.10, 'triangle', musicVolume * 0.92);
+        }
+
+        if (step === 14) {
+          musicTone(784, 0.08, 'sine', musicVolume * 0.72, 0.06);
+          musicTone(1046, 0.09, 'sine', musicVolume * 0.70, 0.12);
+        }
+
+        musicStep++;
+      }, 100);
+    }
+
+    function stopMusic() {
+      if (musicInterval) {
+        clearInterval(musicInterval);
+        musicInterval = null;
+      }
+      musicStarted = false;
+    }
+
+    function toggleMusic() {
+      musicEnabled = !musicEnabled;
+      if (musicEnabled) {
+        playSound('continue');
+        startMusic();
+      } else {
+        stopMusic();
+        playSound('hover');
+      }
+    }
+
+    function currentQuestion() {
+      const qIndex = game.questionOrder[game.index] ?? game.index;
+      return questions[qIndex];
+    }
+
+    function currentSet() {
+      return Math.floor(game.index / QUESTIONS_PER_SET) + 1;
+    }
+
+    function currentSetQuestionNumber() {
+      return (game.index % QUESTIONS_PER_SET) + 1;
+    }
+
+    function prepareChoices() {
+      const q = currentQuestion();
+      game.currentChoices = shuffle(q.choices).map(text => ({
+        text,
+        correct: text === q.correct
+      }));
+      game.selectedIndex = -1;
+      game.selectedStarted = 0;
+      game.selectedProgress = 0;
+      game.feedback = null;
+      game.feedbackUntil = 0;
+      lastTickSecond = -1;
+    }
+
+    function resetGame() {
+      game.index = 0;
+      game.score = 0;
+      game.setScore = 0;
+      game.showSetBreak = false;
+      game.ended = false;
+      game.continueStarted = 0;
+      game.continueProgress = 0;
+      game.confetti = [];
+      game.questionOrder = [];
+
+      // คละคำถามในแต่ละชุด แต่ยังคงโครงสร้างชุดละ 5 ข้อ
+      for (let s = 0; s < TOTAL_SETS; s++) {
+        const start = s * QUESTIONS_PER_SET;
+        const group = [0,1,2,3,4].map(i => start + i);
+        game.questionOrder.push(...shuffle(group));
+      }
+      prepareChoices();
+    }
+
+    function nextQuestion() {
+      game.index++;
+
+      if (game.index >= TOTAL_QUESTIONS) {
+        game.ended = true;
+        game.showSetBreak = false;
+        playSound('finish');
+        spawnConfetti(150);
+        return;
+      }
+
+      if (game.index % QUESTIONS_PER_SET === 0) {
+        game.showSetBreak = true;
+        game.continueStarted = 0;
+        game.continueProgress = 0;
+        playSound('set');
+        spawnConfetti(80);
+        return;
+      }
+
+      prepareChoices();
+    }
+
+    function continueNextSet() {
+      playSound('continue');
+      game.showSetBreak = false;
+      game.setScore = 0;
+      prepareChoices();
+    }
+
+    function answerChoice(i) {
+      if (game.feedback || game.showSetBreak || game.ended) return;
+      const choice = game.currentChoices[i];
+      const correctIndex = game.currentChoices.findIndex(c => c.correct);
+      const q = currentQuestion();
+
+      if (choice.correct) {
+        game.score++;
+        game.setScore++;
+        game.feedback = {
+          ok: true,
+          selected: i,
+          correct: correctIndex,
+          text: "ถูกต้อง! Excellent! 🌟",
+          explain: q.explain
+        };
+        playSound('correct');
+        spawnConfetti(60);
+      } else {
+        game.feedback = {
+          ok: false,
+          selected: i,
+          correct: correctIndex,
+          text: "ยังไม่ถูกนะ ดูคำตอบสีเขียว",
+          explain: q.explain
+        };
+        playSound('wrong');
+      }
+
+      game.feedbackUntil = performance.now() + 2200;
+      game.selectedIndex = -1;
+      game.selectedStarted = 0;
+      game.selectedProgress = 0;
+      setTimeout(nextQuestion, 2300);
+    }
+
+    function convertLandmark(lm) {
+      return {
+        x: (1 - lm.x) * W,
+        y: lm.y * H,
+        z: lm.z || 0
+      };
+    }
+
+    function getMetrics(points) {
+      const p = points;
+      const wrist = p[0];
+
+      const indexOpen = dist(p[8], wrist) > dist(p[6], wrist) * 1.08;
+      const middleOpen = dist(p[12], wrist) > dist(p[10], wrist) * 1.02;
+      const ringOpen = dist(p[16], wrist) > dist(p[14], wrist) * 1.02;
+      const pinkyOpen = dist(p[20], wrist) > dist(p[18], wrist) * 1.02;
+      const foldedCount = [middleOpen, ringOpen, pinkyOpen].filter(v => !v).length;
+      const isPointing = indexOpen && foldedCount >= 1;
+
+      return {
+        points: p,
+        indexTip: p[8],
+        wrist,
+        isPointing,
+        indexOpen,
+        foldedCount
+      };
+    }
+
+    function pointInRect(p, r) {
+      return p && p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
+    }
+
+    function roundRect(x, y, w, h, r) {
+      const rr = Math.min(r, w / 2, h / 2);
+      ctx.beginPath();
+      ctx.moveTo(x + rr, y);
+      ctx.arcTo(x + w, y, x + w, y + h, rr);
+      ctx.arcTo(x + w, y + h, x, y + h, rr);
+      ctx.arcTo(x, y + h, x, y, rr);
+      ctx.arcTo(x, y, x + w, y, rr);
+      ctx.closePath();
+    }
+
+    function drawRoundedFill(x, y, w, h, r, fill, stroke, lineWidth = 1) {
+      roundRect(x, y, w, h, r);
+      if (fill) {
+        ctx.fillStyle = fill;
+        ctx.fill();
+      }
+      if (stroke) {
+        ctx.strokeStyle = stroke;
+        ctx.lineWidth = lineWidth;
+        ctx.stroke();
+      }
+    }
+
+    function wrapText(text, x, y, maxWidth, lineHeight, maxLines = 4) {
+      const words = text.split(' ');
+      let line = '';
+      let lines = [];
+
+      for (const word of words) {
+        const test = line ? line + ' ' + word : word;
+        if (ctx.measureText(test).width > maxWidth && line) {
+          lines.push(line);
+          line = word;
+        } else {
+          line = test;
+        }
+      }
+      if (line) lines.push(line);
+
+      if (lines.length > maxLines) {
+        lines = lines.slice(0, maxLines);
+        lines[maxLines - 1] += '...';
+      }
+
+      const startY = y - ((lines.length - 1) * lineHeight) / 2;
+      for (let i = 0; i < lines.length; i++) {
+        ctx.fillText(lines[i], x, startY + i * lineHeight);
+      }
+    }
+
+    function getLayout() {
+      const isLandscape = W > H;
+      const topPad = clamp(H * 0.016, 8, 16);
+      const headerH = clamp(H * 0.13, isLandscape ? 78 : 94, isLandscape ? 108 : 128);
+      const header = { x: clamp(W * 0.018, 12, 24), y: topPad, w: W - clamp(W * 0.036, 24, 48), h: headerH };
+
+      if (isLandscape) {
+        const qx = clamp(W * 0.035, 22, 44);
+        const questionCard = {
+          x: qx,
+          y: header.y + header.h + clamp(H * 0.035, 14, 28),
+          w: clamp(W * 0.39, 330, 500),
+          h: H - (header.y + header.h + clamp(H * 0.035, 14, 28)) - clamp(H * 0.07, 40, 60)
+        };
+
+        const optionsArea = {
+          x: questionCard.x + questionCard.w + clamp(W * 0.028, 18, 32),
+          y: questionCard.y,
+          w: W - (questionCard.x + questionCard.w + clamp(W * 0.028, 18, 32)) - clamp(W * 0.035, 18, 40),
+          h: questionCard.h
+        };
+
+        return { isLandscape, header, questionCard, optionsArea };
+      }
+
+      const questionCard = {
+        x: clamp(W * 0.035, 14, 28),
+        y: header.y + header.h + 16,
+        w: W - clamp(W * 0.07, 28, 56),
+        h: clamp(H * 0.245, 150, 235)
+      };
+
+      const optionsArea = {
+        x: clamp(W * 0.035, 14, 28),
+        y: questionCard.y + questionCard.h + 16,
+        w: W - clamp(W * 0.07, 28, 56),
+        h: H - (questionCard.y + questionCard.h + 16) - 24
+      };
+
+      return { isLandscape, header, questionCard, optionsArea };
+    }
+
+    function getChoiceRects() {
+      const layout = getLayout();
+      const a = layout.optionsArea;
+      const gap = clamp(Math.min(W, H) * 0.018, 8, 18);
+      const cardW = (a.w - gap) / 2;
+      const cardH = clamp((a.h - gap) / 2, layout.isLandscape ? 86 : 72, layout.isLandscape ? 142 : 120);
+      const startY = a.y + Math.max(0, (a.h - (cardH * 2 + gap)) / 2);
+      return [
+        { x: a.x, y: startY, w: cardW, h: cardH },
+        { x: a.x + cardW + gap, y: startY, w: cardW, h: cardH },
+        { x: a.x, y: startY + cardH + gap, w: cardW, h: cardH },
+        { x: a.x + cardW + gap, y: startY + cardH + gap, w: cardW, h: cardH }
+      ];
+    }
+
+    function getMusicButton() {
+      const layout = getLayout();
+      const w = clamp(W * 0.105, 86, 126);
+      const h = clamp(H * 0.052, 38, 48);
+      return {
+        x: layout.header.x + layout.header.w - w - 14,
+        y: layout.header.y + 12,
+        w,
+        h
+      };
+    }
+
+    function getContinueButton() {
+      return { x: W / 2 - 145, y: H / 2 + 96, w: 290, h: 66 };
+    }
+
+    function getRestartButton() {
+      return { x: W / 2 - 120, y: H / 2 + 116, w: 240, h: 66 };
+    }
+
+    function updatePointer(now) {
+      latestMetrics = [];
+      pointerVisible = false;
+      pointerIsPointing = false;
+
+      const fresh = now - lastHandsTime < 340;
+
+      if (fresh && lastHands.length) {
+        latestMetrics = lastHands.map(getMetrics);
+        let best = null;
+        for (const m of latestMetrics) {
+          if (!best || m.indexTip.y < best.indexTip.y) best = m;
+        }
+        if (best) {
+          pointer = smoothPoint(pointer, best.indexTip, 0.42);
+          pointerVisible = true;
+          pointerIsPointing = best.isPointing || best.indexOpen;
+        }
+      } else if (useDemoOnly && pointer) {
+        pointerVisible = true;
+        pointerIsPointing = mouseDown;
+      }
+    }
+
+    function updateSelection(now) {
+      if (!pointerVisible || !pointerIsPointing) {
+        game.selectedIndex = -1;
+        game.selectedStarted = 0;
+        game.selectedProgress = 0;
+        game.continueStarted = 0;
+        game.continueProgress = 0;
+        lastTickSecond = -1;
+        return;
+      }
+
+      if (pointInRect(pointer, getMusicButton())) {
+        game.selectedIndex = -1;
+        game.selectedStarted = 0;
+        game.selectedProgress = 0;
+        return;
+      }
+
+      if (game.ended) {
+        const b = getRestartButton();
+        if (pointInRect(pointer, b)) {
+          if (!game.continueStarted) game.continueStarted = now;
+          game.continueProgress = clamp((now - game.continueStarted) / HOLD_TO_CONTINUE_MS, 0, 1);
+          if (game.continueProgress >= 1) resetGame();
+        } else {
+          game.continueStarted = 0;
+          game.continueProgress = 0;
+        }
+        return;
+      }
+
+      if (game.showSetBreak) {
+        const b = getContinueButton();
+        if (pointInRect(pointer, b)) {
+          if (!game.continueStarted) game.continueStarted = now;
+          game.continueProgress = clamp((now - game.continueStarted) / HOLD_TO_CONTINUE_MS, 0, 1);
+          if (game.continueProgress >= 1) continueNextSet();
+        } else {
+          game.continueStarted = 0;
+          game.continueProgress = 0;
+        }
+        return;
+      }
+
+      if (game.feedback) return;
+
+      const rects = getChoiceRects();
+      let hit = -1;
+      for (let i = 0; i < rects.length; i++) {
+        if (pointInRect(pointer, rects[i])) {
+          hit = i;
+          break;
+        }
+      }
+
+      if (hit >= 0) {
+        if (game.selectedIndex !== hit) {
+          game.selectedIndex = hit;
+          game.selectedStarted = now;
+          game.selectedProgress = 0;
+          lastTickSecond = -1;
+          playSound('hover');
+        } else {
+          game.selectedProgress = clamp((now - game.selectedStarted) / HOLD_TO_ANSWER_MS, 0, 1);
+          const remainMs = Math.max(0, HOLD_TO_ANSWER_MS - (now - game.selectedStarted));
+          const tickSecond = Math.ceil(remainMs / 1000);
+          if (tickSecond !== lastTickSecond && tickSecond > 0) {
+            lastTickSecond = tickSecond;
+            playSound('tick');
+          }
+          if (game.selectedProgress >= 1) answerChoice(hit);
+        }
+      } else {
+        game.selectedIndex = -1;
+        game.selectedStarted = 0;
+        game.selectedProgress = 0;
+        lastTickSecond = -1;
+      }
+    }
+
+    function spawnConfetti(amount) {
+      for (let i = 0; i < amount; i++) {
+        game.confetti.push({
+          x: Math.random() * W,
+          y: -20 - Math.random() * H * 0.35,
+          r: 4 + Math.random() * 6,
+          vx: (Math.random() - 0.5) * 3.5,
+          vy: 1.5 + Math.random() * 4.8,
+          rot: Math.random() * Math.PI,
+          spin: (Math.random() - 0.5) * 0.22,
+          life: 140 + Math.random() * 80,
+          hue: Math.floor(Math.random() * 360)
+        });
+      }
+    }
+
+    function updateConfetti() {
+      game.confetti = game.confetti.filter(c => c.life > 0 && c.y < H + 80);
+      for (const c of game.confetti) {
+        c.x += c.vx;
+        c.y += c.vy;
+        c.vy += 0.035;
+        c.rot += c.spin;
+        c.life -= 1;
+      }
+    }
+
+    function drawBackground(now) {
+      ctx.clearRect(0, 0, W, H);
+
+      if (cameraStarted && video.readyState >= 2) {
+        ctx.save();
+        ctx.translate(W, 0);
+        ctx.scale(-1, 1);
+
+        const vw = video.videoWidth || 1280;
+        const vh = video.videoHeight || 720;
+        const scale = Math.max(W / vw, H / vh);
+        const dw = vw * scale;
+        const dh = vh * scale;
+        const dx = (W - dw) / 2;
+        const dy = (H - dh) / 2;
+        ctx.drawImage(video, dx, dy, dw, dh);
+        ctx.restore();
+
+        const overlay = ctx.createLinearGradient(0, 0, 0, H);
+        overlay.addColorStop(0, 'rgba(15, 23, 42, .42)');
+        overlay.addColorStop(0.44, 'rgba(15, 23, 42, .18)');
+        overlay.addColorStop(1, 'rgba(15, 23, 42, .56)');
+        ctx.fillStyle = overlay;
+        ctx.fillRect(0, 0, W, H);
+      } else {
+        const bg = ctx.createLinearGradient(0, 0, W, H);
+        bg.addColorStop(0, '#0ea5e9');
+        bg.addColorStop(0.45, '#0f766e');
+        bg.addColorStop(1, '#111827');
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, W, H);
+
+        for (let i = 0; i < 26; i++) {
+          const x = (Math.sin(now / 900 + i * 1.7) * 0.5 + 0.5) * W;
+          const y = ((now / 34 + i * 74) % (H + 90)) - 50;
+          ctx.fillStyle = `hsla(${(i * 29) % 360}, 90%, 75%, .18)`;
+          ctx.beginPath();
+          ctx.arc(x, y, 8 + (i % 5) * 4, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+
+    function drawHud() {
+      const layout = getLayout();
+      const h = layout.header;
+
+      drawRoundedFill(h.x, h.y, h.w, h.h, 24, 'rgba(255,255,255,.87)', 'rgba(255,255,255,.96)', 2);
+
+      const titleSize = clamp(W * 0.022, layout.isLandscape ? 21 : 24, layout.isLandscape ? 32 : 39);
+      const subSize = clamp(W * 0.014, 13, layout.isLandscape ? 21 : 24);
+
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+
+      ctx.fillStyle = '#0f172a';
+      ctx.font = `800 ${titleSize}px Sarabun, sans-serif`;
+      ctx.fillText('📘 Present Simple Tense', h.x + 20, h.y + h.h * 0.33);
+
+      ctx.fillStyle = '#0f766e';
+      ctx.font = `800 ${subSize}px Sarabun, sans-serif`;
+      ctx.fillText(
+        `ชุด ${currentSet()}/${TOTAL_SETS}  |  ข้อ ${currentSetQuestionNumber()}/${QUESTIONS_PER_SET}  |  คะแนน ${game.score}/${TOTAL_QUESTIONS}`,
+        h.x + 20,
+        h.y + h.h * 0.70
+      );
+
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#334155';
+      ctx.font = `700 ${clamp(W * 0.011, 11, 16)}px Sarabun, sans-serif`;
+      ctx.fillText('ชี้คำตอบค้าง 2 วิ', h.x + h.w - 154, h.y + h.h * 0.72);
+    }
+
+    function drawMusicButton() {
+      const b = getMusicButton();
+      const label = musicEnabled ? '🎵 ON' : '🔇 OFF';
+      const fill = musicEnabled ? 'rgba(250, 204, 21, .88)' : 'rgba(226, 232, 240, .78)';
+
+      ctx.save();
+      ctx.shadowColor = 'rgba(0,0,0,.25)';
+      ctx.shadowBlur = 12;
+      ctx.shadowOffsetY = 6;
+      drawRoundedFill(b.x, b.y, b.w, b.h, 18, fill, 'rgba(255,255,255,.9)', 2);
+      ctx.shadowColor = 'transparent';
+
+      ctx.fillStyle = '#0f172a';
+      ctx.font = `800 ${clamp(b.h * 0.38, 14, 18)}px Sarabun, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, b.x + b.w / 2, b.y + b.h / 2);
+      ctx.restore();
+    }
+
+    function drawQuestionCard() {
+      if (game.ended || game.showSetBreak) return;
+
+      const q = currentQuestion();
+      const layout = getLayout();
+      const r = layout.questionCard;
+
+      ctx.save();
+      ctx.shadowColor = 'rgba(0,0,0,.32)';
+      ctx.shadowBlur = 24;
+      ctx.shadowOffsetY = 12;
+
+      const grad = ctx.createLinearGradient(r.x, r.y, r.x + r.w, r.y + r.h);
+      grad.addColorStop(0, 'rgba(255,255,255,.94)');
+      grad.addColorStop(1, 'rgba(219,234,254,.92)');
+      drawRoundedFill(r.x, r.y, r.w, r.h, 28, grad, 'rgba(255,255,255,.96)', 3);
+      ctx.shadowColor = 'transparent';
+
+      const pillH = clamp(r.h * 0.13, 32, 44);
+      drawRoundedFill(r.x + 18, r.y + 16, r.w - 36, pillH, 18, '#fef3c7', '#facc15', 2);
+
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#92400e';
+      ctx.font = `800 ${clamp(r.w * 0.038, 15, 20)}px Sarabun, sans-serif`;
+      wrapText(q.setName, r.x + r.w / 2, r.y + 16 + pillH / 2, r.w - 54, pillH * 0.46, 2);
+
+      ctx.fillStyle = '#0f172a';
+      ctx.font = `800 ${clamp(Math.min(r.w * 0.068, r.h * 0.15), 24, 43)}px Sarabun, sans-serif`;
+      wrapText(q.q, r.x + r.w / 2, r.y + r.h * 0.48, r.w - 42, clamp(r.h * 0.15, 28, 46), 4);
+
+      const tipH = clamp(r.h * 0.19, 48, 68);
+      drawRoundedFill(r.x + 18, r.y + r.h - tipH - 18, r.w - 36, tipH, 20, 'rgba(15, 118, 110, .12)', 'rgba(15, 118, 110, .25)', 2);
+
+      ctx.fillStyle = '#115e59';
+      ctx.font = `700 ${clamp(r.w * 0.036, 14, 19)}px Sarabun, sans-serif`;
+      wrapText('Hint: ' + q.tip, r.x + r.w / 2, r.y + r.h - tipH / 2 - 18, r.w - 60, clamp(tipH * 0.32, 16, 22), 2);
+
+      ctx.restore();
+    }
+
+    function drawChoices() {
+      if (game.ended || game.showSetBreak) return;
+
+      const rects = getChoiceRects();
+      const letters = ['A', 'B', 'C', 'D'];
+      const now = performance.now();
+
+      for (let i = 0; i < rects.length; i++) {
+        const r = rects[i];
+        const choice = game.currentChoices[i];
+        const isHolding = game.selectedIndex === i && !game.feedback;
+        const isSelectedWrong = game.feedback && game.feedback.selected === i && !choice.correct;
+        const isCorrectAfter = game.feedback && choice.correct;
+
+        let fill1 = '#e0f2fe';
+        let fill2 = '#67e8f9';
+        let stroke = 'rgba(255,255,255,.92)';
+
+        if (isHolding) {
+          fill1 = '#fef08a';
+          fill2 = '#facc15';
+          stroke = '#ffffff';
+        }
+        if (isCorrectAfter) {
+          fill1 = '#bbf7d0';
+          fill2 = '#22c55e';
+          stroke = '#dcfce7';
+        }
+        if (isSelectedWrong) {
+          fill1 = '#fecaca';
+          fill2 = '#fb7185';
+          stroke = '#ffe4e6';
+        }
+
+        ctx.save();
+        ctx.shadowColor = 'rgba(0,0,0,.28)';
+        ctx.shadowBlur = 18;
+        ctx.shadowOffsetY = 9;
+
+        const grad = ctx.createLinearGradient(r.x, r.y, r.x + r.w, r.y + r.h);
+        grad.addColorStop(0, fill1);
+        grad.addColorStop(1, fill2);
+        drawRoundedFill(r.x, r.y, r.w, r.h, 26, grad, stroke, isHolding ? 5 : 3);
+        ctx.shadowColor = 'transparent';
+
+        if (isHolding) {
+          drawRoundedFill(r.x, r.y, r.w * game.selectedProgress, r.h, 26, 'rgba(34, 197, 94, .26)', null, 0);
+        }
+
+        const badge = clamp(r.h * 0.42, 36, 54);
+        drawRoundedFill(r.x + 15, r.y + r.h / 2 - badge / 2, badge, badge, badge / 2, 'rgba(15,23,42,.88)', 'rgba(255,255,255,.75)', 2);
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = `800 ${clamp(badge * 0.48, 19, 28)}px Sarabun, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(letters[i], r.x + 15 + badge / 2, r.y + r.h / 2);
+
+        ctx.fillStyle = '#0f172a';
+        ctx.font = `800 ${clamp(Math.min(r.w * 0.095, r.h * 0.35), 22, 42)}px Sarabun, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        wrapText(choice.text, r.x + r.w / 2 + badge * 0.24, r.y + r.h / 2, r.w - badge - 38, clamp(r.h * 0.34, 26, 42), 2);
+
+        if (isHolding) {
+          const remain = Math.max(0, Math.ceil((HOLD_TO_ANSWER_MS - (now - game.selectedStarted)) / 1000));
+          ctx.fillStyle = '#7c2d12';
+          ctx.font = `800 ${clamp(r.h * 0.18, 14, 20)}px Sarabun, sans-serif`;
+          ctx.fillText(`${remain}`, r.x + r.w - 24, r.y + 24);
+        }
+
+        ctx.restore();
+      }
+    }
+
+    function drawFeedback() {
+      if (!game.feedback) return;
+
+      const w = Math.min(W - 42, 760);
+      const h = clamp(H * 0.13, 82, 120);
+      const x = (W - w) / 2;
+      const y = clamp(H * 0.16, 88, 144);
+
+      drawRoundedFill(
+        x, y, w, h, 24,
+        game.feedback.ok ? 'rgba(22, 163, 74, .90)' : 'rgba(225, 29, 72, .90)',
+        'rgba(255,255,255,.45)',
+        2
+      );
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `800 ${clamp(W * 0.021, 18, 28)}px Sarabun, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(game.feedback.text, W / 2, y + h * 0.34);
+
+      ctx.font = `700 ${clamp(W * 0.015, 13, 20)}px Sarabun, sans-serif`;
+      wrapText(game.feedback.explain, W / 2, y + h * 0.70, w - 54, clamp(h * 0.22, 17, 24), 2);
+    }
+
+    function drawPointerAndHands() {
+      if (latestMetrics.length) {
+        for (const m of latestMetrics) {
+          const p = m.points;
+          const skeleton = [
+            [0,1],[1,2],[2,3],[3,4],
+            [0,5],[5,6],[6,7],[7,8],
+            [0,9],[9,10],[10,11],[11,12],
+            [0,13],[13,14],[14,15],[15,16],
+            [0,17],[17,18],[18,19],[19,20],
+            [5,9],[9,13],[13,17]
+          ];
+
+          ctx.save();
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          ctx.strokeStyle = m.isPointing ? 'rgba(250, 204, 21, .9)' : 'rgba(125, 211, 252, .64)';
+          ctx.lineWidth = 3;
+          for (const [a, b] of skeleton) {
+            ctx.beginPath();
+            ctx.moveTo(p[a].x, p[a].y);
+            ctx.lineTo(p[b].x, p[b].y);
+            ctx.stroke();
+          }
+
+          ctx.fillStyle = m.isPointing ? '#facc15' : '#67e8f9';
+          ctx.beginPath();
+          ctx.arc(m.indexTip.x, m.indexTip.y, 8, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+
+      if (!pointerVisible || !pointer) return;
+
+      ctx.save();
+      const isActive = pointerIsPointing;
+      ctx.strokeStyle = isActive ? '#facc15' : '#67e8f9';
+      ctx.fillStyle = isActive ? 'rgba(250, 204, 21, .16)' : 'rgba(103, 232, 249, .16)';
+      ctx.lineWidth = 4;
+
+      ctx.beginPath();
+      ctx.arc(pointer.x, pointer.y, isActive ? 28 : 22, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      if (game.selectedIndex >= 0 && !game.feedback) {
+        ctx.strokeStyle = '#22c55e';
+        ctx.lineWidth = 7;
+        ctx.beginPath();
+        ctx.arc(pointer.x, pointer.y, 36, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * game.selectedProgress);
+        ctx.stroke();
+      }
+
+      ctx.strokeStyle = isActive ? '#ffffff' : 'rgba(255,255,255,.8)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(pointer.x - 15, pointer.y);
+      ctx.lineTo(pointer.x + 15, pointer.y);
+      ctx.moveTo(pointer.x, pointer.y - 15);
+      ctx.lineTo(pointer.x, pointer.y + 15);
+      ctx.stroke();
+
+      ctx.restore();
+    }
+
+    function drawInstruction() {
+      if (game.ended || game.showSetBreak || game.feedback) return;
+
+      const text = pointerVisible
+        ? (pointerIsPointing ? 'เล็งคำตอบ แล้วชี้ค้างไว้ 2 วินาที' : 'ยกนิ้วชี้ขึ้นเพื่อเลือกคำตอบ')
+        : 'ยกมือขึ้นหน้ากล้อง แล้วใช้นิ้วชี้เลือกคำตอบ';
+
+      const y = H - clamp(H * 0.055, 42, 58);
+      const w = Math.min(W - 36, 580);
+      const h = 42;
+      drawRoundedFill((W - w) / 2, y - h / 2, w, h, 21, 'rgba(15, 23, 42, .72)', 'rgba(255,255,255,.32)', 2);
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `800 ${clamp(W * 0.014, 13, 19)}px Sarabun, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, W / 2, y);
+    }
+
+    function drawSetBreak() {
+      if (!game.showSetBreak) return;
+
+      ctx.fillStyle = 'rgba(15, 23, 42, .72)';
+      ctx.fillRect(0, 0, W, H);
+
+      const cardW = Math.min(W - 42, 650);
+      const cardH = 310;
+      const x = (W - cardW) / 2;
+      const y = (H - cardH) / 2;
+
+      drawRoundedFill(x, y, cardW, cardH, 34, 'rgba(255,255,255,.94)', 'rgba(255,255,255,1)', 3);
+
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      ctx.fillStyle = '#0f172a';
+      ctx.font = `800 ${clamp(W * 0.038, 31, 50)}px Sarabun, sans-serif`;
+      ctx.fillText(`จบชุดที่ ${currentSet() - 1}/${TOTAL_SETS}`, W / 2, y + 62);
+
+      ctx.fillStyle = '#0f766e';
+      ctx.font = `800 ${clamp(W * 0.025, 22, 35)}px Sarabun, sans-serif`;
+      ctx.fillText(`คะแนนรวม ${game.score}/${game.index}`, W / 2, y + 118);
+
+      const nextQ = questions[game.index];
+      ctx.fillStyle = '#334155';
+      ctx.font = `700 ${clamp(W * 0.017, 16, 23)}px Sarabun, sans-serif`;
+      wrapText(nextQ ? nextQ.setName : '', W / 2, y + 162, cardW - 60, 24, 2);
+
+      const b = getContinueButton();
+      const grad = ctx.createLinearGradient(b.x, b.y, b.x + b.w, b.y + b.h);
+      grad.addColorStop(0, '#facc15');
+      grad.addColorStop(1, '#fb923c');
+      drawRoundedFill(b.x, b.y, b.w, b.h, 28, grad, '#ffffff', 3);
+
+      if (game.continueProgress > 0) {
+        drawRoundedFill(b.x, b.y, b.w * game.continueProgress, b.h, 28, 'rgba(34, 197, 94, .34)', null, 0);
+      }
+
+      ctx.fillStyle = '#7c2d12';
+      ctx.font = `800 ${clamp(W * 0.02, 20, 28)}px Sarabun, sans-serif`;
+      ctx.fillText(`ไปชุดที่ ${currentSet()}`, W / 2, b.y + b.h / 2);
+    }
+
+    function drawEndScreen() {
+      if (!game.ended) return;
+
+      ctx.fillStyle = 'rgba(15, 23, 42, .74)';
+      ctx.fillRect(0, 0, W, H);
+
+      const cardW = Math.min(W - 42, 670);
+      const cardH = 340;
+      const x = (W - cardW) / 2;
+      const y = (H - cardH) / 2;
+
+      drawRoundedFill(x, y, cardW, cardH, 34, 'rgba(255,255,255,.94)', 'rgba(255,255,255,1)', 3);
+
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#0f172a';
+      ctx.font = `800 ${clamp(W * 0.04, 34, 54)}px Sarabun, sans-serif`;
+      ctx.fillText('🎉 จบเกมแล้ว!', W / 2, y + 70);
+
+      ctx.fillStyle = '#0f766e';
+      ctx.font = `800 ${clamp(W * 0.032, 30, 46)}px Sarabun, sans-serif`;
+      ctx.fillText(`คะแนน ${game.score}/${TOTAL_QUESTIONS}`, W / 2, y + 136);
+
+      ctx.fillStyle = '#334155';
+      ctx.font = `700 ${clamp(W * 0.018, 17, 24)}px Sarabun, sans-serif`;
+      ctx.fillText('ชี้ปุ่มค้างเพื่อเล่นใหม่', W / 2, y + 190);
+
+      const b = getRestartButton();
+      const grad = ctx.createLinearGradient(b.x, b.y, b.x + b.w, b.y + b.h);
+      grad.addColorStop(0, '#facc15');
+      grad.addColorStop(1, '#fb923c');
+      drawRoundedFill(b.x, b.y, b.w, b.h, 28, grad, '#ffffff', 3);
+
+      if (game.continueProgress > 0) {
+        drawRoundedFill(b.x, b.y, b.w * game.continueProgress, b.h, 28, 'rgba(34, 197, 94, .34)', null, 0);
+      }
+
+      ctx.fillStyle = '#7c2d12';
+      ctx.font = `800 ${clamp(W * 0.02, 20, 28)}px Sarabun, sans-serif`;
+      ctx.fillText('เล่นใหม่', W / 2, b.y + b.h / 2);
+    }
+
+    function drawConfetti() {
+      for (const c of game.confetti) {
+        ctx.save();
+        ctx.translate(c.x, c.y);
+        ctx.rotate(c.rot);
+        ctx.fillStyle = `hsl(${c.hue}, 90%, 60%)`;
+        ctx.fillRect(-c.r, -c.r / 2, c.r * 2, c.r);
+        ctx.restore();
+      }
+    }
+
+    function render(now) {
+      ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+
+      updatePointer(now);
+      updateSelection(now);
+      updateConfetti();
+
+      drawBackground(now);
+      drawHud();
+      drawMusicButton();
+      drawQuestionCard();
+      drawChoices();
+      drawInstruction();
+      drawFeedback();
+      drawSetBreak();
+      drawEndScreen();
+      drawPointerAndHands();
+      drawConfetti();
+
+      requestAnimationFrame(render);
+    }
+
+    async function initCameraGame() {
+      errorBox.textContent = '';
+      useDemoOnly = false;
+      initAudio();
+      playSound('start');
+      startMusic();
+
+      try {
+        if (typeof Hands === 'undefined' || typeof Camera === 'undefined') {
+          throw new Error('โหลด MediaPipe ไม่สำเร็จ กรุณาเชื่อมต่ออินเทอร์เน็ตแล้วลองใหม่');
+        }
+
+        hands = new Hands({
+          locateFile: file => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+        });
+
+        hands.setOptions({
+          maxNumHands: 1,
+          modelComplexity: 1,
+          minDetectionConfidence: 0.82,
+          minTrackingConfidence: 0.82
+        });
+
+        hands.onResults(results => {
+          lastHands = (results.multiHandLandmarks || []).map(hand => hand.map(convertLandmark));
+          lastHandsTime = performance.now();
+        });
+
+        camera = new Camera(video, {
+          onFrame: async () => {
+            if (hands) await hands.send({ image: video });
+          },
+          width: 1280,
+          height: 720
+        });
+
+        await camera.start();
+
+        cameraStarted = true;
+        startOverlay.style.display = 'none';
+        resetGame();
+      } catch (err) {
+        console.error(err);
+        stopMusic();
+        errorBox.textContent = 'เปิดกล้องไม่ได้: ' + (err.message || err);
+      }
+    }
+
+    function startDemoOnly() {
+      useDemoOnly = true;
+      cameraStarted = false;
+      initAudio();
+      playSound('start');
+      startMusic();
+      startOverlay.style.display = 'none';
+      resetGame();
+    }
+
+    startBtn.addEventListener('click', initCameraGame);
+    demoBtn.addEventListener('click', startDemoOnly);
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        stopMusic();
+      } else if (musicEnabled && (cameraStarted || useDemoOnly)) {
+        startMusic();
+      }
+    });
+
+    function pointerFromEvent(ev) {
+      const rect = canvas.getBoundingClientRect();
+      const t = ev.touches ? ev.touches[0] : ev;
+      return { x: t.clientX - rect.left, y: t.clientY - rect.top };
+    }
+
+    function handleDown(ev) {
+      mouseDown = true;
+      pointer = pointerFromEvent(ev);
+      pointerVisible = true;
+      pointerIsPointing = true;
+
+      if (pointInRect(pointer, getMusicButton())) {
+        initAudio();
+        toggleMusic();
+        mouseDown = false;
+      }
+    }
+
+    function handleMove(ev) {
+      pointer = pointerFromEvent(ev);
+      if (useDemoOnly) {
+        pointerVisible = true;
+        pointerIsPointing = mouseDown;
+      }
+    }
+
+    function handleUp() {
+      mouseDown = false;
+      if (useDemoOnly) {
+        game.selectedIndex = -1;
+        game.selectedStarted = 0;
+        game.selectedProgress = 0;
+        game.continueStarted = 0;
+        game.continueProgress = 0;
+      }
+    }
+
+    canvas.addEventListener('mousedown', handleDown);
+    canvas.addEventListener('mousemove', handleMove);
+    window.addEventListener('mouseup', handleUp);
+
+    canvas.addEventListener('touchstart', ev => { ev.preventDefault(); handleDown(ev); }, { passive: false });
+    canvas.addEventListener('touchmove', ev => { ev.preventDefault(); handleMove(ev); }, { passive: false });
+    canvas.addEventListener('touchend', ev => { ev.preventDefault(); handleUp(ev); }, { passive: false });
+
+    resetGame();
+    requestAnimationFrame(render);
+  })();
+  </script>
+</body>
+</html>
